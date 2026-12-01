@@ -3,7 +3,7 @@
 import random
 from board import START_POSITIONS, render, dot
 from movement import STEPS, moves_from_room, move_from_secret_passage, step_from
-from cards import CHARACTERS, WEAPONS, murder_solution, deal
+from cards import CHARACTERS, WEAPONS, ROOMS, murder_solution, deal
 from utils import prompt_choice, ask_yes_no
 
 class Game:
@@ -18,6 +18,13 @@ class Game:
         for player, hand in zip(self.players, deal(len(self.players), self.murder_solution)):
             player.hand = hand
             player.position = START_POSITIONS[player.character]
+
+        # Information Tracking - Dictonary for each player for every card
+        for player in self.players:
+            player.notes = {card: "?" for card in CHARACTERS + WEAPONS + ROOMS}
+            for card in player.hand:
+                player.notes[card] = "my hand"
+        self.log = [] # Everyone sees who suggested what and who passed, but not the card shown.
 
         self.weapon_locations = {} #Weapon token which is moved during suggestions
         self.current = 0 # index for self.players
@@ -54,8 +61,19 @@ class Game:
         for p in self.players:
             where = f"in the {p.position}" if isinstance(p.position, str) else f"at {p.position}"
             print(f"  {dot(p.character)} {p.character} ({p.name}) {where}")
-        print("\n")
+    
+    def show_notes(self, player):
+        print(f"\n--- Notes for {player.name} ---")
+        for title, cards in (("Characters", CHARACTERS), ("Weapons", WEAPONS), ("Rooms", ROOMS)):
+            print(f"\n{title}:")
+            for card in cards:
+                print(f"  {card:<16} {player.notes[card]}")
 
+        print(f"\n--- Game Log ---")
+        for entry in self.log[-5:]: # print only the last 5 moves
+            print(f"  {entry}")
+        print("\n")
+        
     # --------------------------- TURN ------------------------------------
     def play_turn(self, player):
         print(f"\n{player.name} : {player.character}")
@@ -63,6 +81,10 @@ class Game:
 
         # 1. Render the board at the start
         self.show_board()
+
+        # Ask if they would like to see player notes
+        if ask_yes_no("Show your notes? (y/n) "):
+          self.show_notes(player)
 
         # 1. Optional: Move through Secret Passage if available
         if isinstance(player.position, str): #Indicates location is a room - not a coordinate
@@ -85,10 +107,9 @@ class Game:
         if self.movement(player, roll):
             self.make_suggestion(player)
 
-        # # 4. Offer accusation on every single turn - Project 2 Part 2 
-        # print("\n")
-        # if ask_yes_no("Would you like to make an accusation? (y/n) "):
-        #     self.make_accusation(player)
+        # 4. Offer accusation on every single turn - Project 2 Part 2 
+        if ask_yes_no("Would you like to make an accusation? (y/n) "):
+            self.make_accusation(player)
 
     def movement(self, player, roll):
         """Returns True if the player ends the move inside a room."""
@@ -125,7 +146,7 @@ class Game:
                 continue
 
             player.position = new_pos
-            roll -= 1
+            roll -= 1 
             if isinstance(new_pos, str):
                 entered = new_pos
                 print(f"You entered the {new_pos}.")
@@ -158,56 +179,66 @@ class Game:
         print(f"\n{player.name}: I suggest it was {character} with the {weapon} in the {room}.")
 
         # 4. Resolve the suggestion
-        # result = self.resolve_suggesion(player, character, weapon, room)
-        # if result:
-        #     disprover, card = result
-        #     print(f"{disprover.name} showed you: {card}")
+        self.resolve_suggesion(player, character, weapon, room)
 
         return character, weapon, room
 
-    # For Project 2 Part 2 
-    # def resolve_suggesion(self, player, character, weapon, room):
-    #     """Ask other players to disprove suggestion.
-    #     Returns (disprover, card), or None if nobody can disprove."""
-    #     suggestion = (character, weapon, room)
-    #     start = self.players.index(player)
+    # Implement Suggestion Handling Logic
+    def resolve_suggesion(self, player, character, weapon, room):
+        """Ask other players to disprove suggestion.
+        Returns (disprover, card), or None if nobody can disprove."""
+        suggestion = (character, weapon, room)
+        start = self.players.index(player)
 
-    #     for i in range(1, len(self.players)): # loop through every character for testing
-    #         other = self.players[(start + i) % len(self.players)] #ensure in clockwise order
-    #         matches = [card for card in suggestion if card in other.hand] #determine if other hand has any of the cards form suggesting palyer
+        for i in range(1, len(self.players)): # loop through every character for testing
+            other = self.players[(start + i) % len(self.players)] #ensure in clockwise order
+            matches = [card for card in suggestion if card in other.hand] #determine if other hand has any of the cards form suggesting player
 
-    #         if matches: #returns the first match from players
-    #             # Refuting player chooses which card to show if they have multiple cards
-    #             # Implement a feature for that player to select
-    #             print(F"{other.name} disproves the suggestion.")
-    #             return other, matches[0]
+            if not matches:
+                print(f"{other.name} cannot disprove the suggestion.")
+                self.log.append(f"{other.name} could not disprove {player.name}'s suggestion")
+                continue
 
-    #         print(f"{other.name} cannot disprove the suggestion.")
+            print(f"{other.name} disproves the suggestion.")
+            if len(matches) == 1:
+                card = matches[0] #Only one card to select from
+            else: # if multiple matches other player must be able to select which card to show
+                print("\n"*50) #Hide screen for player to select which one to show
+                card = prompt_choice(f"{other.name}, choose a card to show {player.name}", matches)
+                print("\n"*50) #print a bunch of empty rows to clear command line
 
-    #     print("Nobody could disprove the suggestion.")
-    #     return None
+            input(f"\n{player.name}, press Enter to see the card.")
+            print(f"{other.name} shows you: {card}")
+            player.notes[card] = f"shown by {other.name}" #Add card to player notes
+            input("Press Enter to hide the card.")
+            print("\n"*50)
+            self.log.append(f"{other.name} disproved {player.name}'s suggestion: {character}, {weapon}, {room}")
+            return other, card
+        
+        print("Nobody could disprove the suggestion.")
+        self.log.append(f"Nobody could disprove {player.name}'s suggestion: {character}, {weapon}, {room}")
+        return None
 
-    # For Project 2 Part 2
-    # def make_accusation(self, player):
-    #     """Prompt for character/weapon/room, compare to murder_solution.
-    #     If correct game is over and player wins, if wrong the player is eliminated.
-    #     Needs to ask for accusation every turn."""
-    #
-    #     character = prompt_choice("Pick a character: ", CHARACTERS)
-    #     weapon = prompt_choice("Pick a weapon: ", WEAPONS)
-    #     room = prompt_choice("Pick a room: ", ROOMS)
+    # Accusation Mechanism
+    def make_accusation(self, player):
+        """Prompt for character/weapon/room, compare to murder_solution.
+        If correct game is over and player wins, if wrong the player is eliminated.
+        Needs to ask for accusation every turn."""
+    
+        character = prompt_choice("Pick a character: ", CHARACTERS)
+        weapon = prompt_choice("Pick a weapon: ", WEAPONS)
+        room = prompt_choice("Pick a room: ", ROOMS)
 
-    #     if (character, weapon, room) == self.murder_solution:
-    #         print(f"{player.name} wins!")
-    #     else:
-    #         print(f"Wrong accusation. {player.name} is out of the game.")
-    #         player.eliminated = True
+        if (character, weapon, room) == self.murder_solution:
+            print(f"{player.name} wins!")
+        else:
+            print(f"Wrong accusation. {player.name} is out of the game.")
+            player.eliminated = True
 
-    #         #Check if all the players have been eliminated
-    #         if all(p.eliminated for p in self.players):
-    #             print("Everyone has been eliminated. Game over.")
-    #             self.over = True
-    # Next step is to introduce log or display for keeping track of suggestions (player and their repsective cards)
+            #Check if all the players have been eliminated
+            if all(p.eliminated for p in self.players):
+                print("Everyone has been eliminated. Game over.")
+                self.over = True
 
     def play(self):
         """Continue playing the game until someone wins or everyone is eliminated."""

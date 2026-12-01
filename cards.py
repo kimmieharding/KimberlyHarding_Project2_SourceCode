@@ -15,7 +15,7 @@ WEAPONS = [
     "Dagger",
     "Lead Pipe",
     "Revolver",
-    "Rope,",
+    "Rope",
     "Wrench"
 ]
 
